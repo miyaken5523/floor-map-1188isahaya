@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フロアマップ</title>
+<style>
+  :root {
+    --bg: #ffffff; --panel: #ffffff; --line: #e2e5eb; --text: #1b1e25; --muted: #6b7285;
+    --accent: #ffc400; --accent-ink: #b07a00; --soft: #f4f5f8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif; }
+  header { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .04em; }
+  header a { color: var(--muted); font-size: 13px; text-decoration: none; }
+  main { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 12px; max-width: 1200px; margin: 0 auto; }
+  @media (min-width: 900px) { main { grid-template-columns: 340px 1fr; } }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .steps { display: flex; gap: 6px; margin-bottom: 10px; }
+  .steps span { flex: 1; text-align: center; font-size: 12px; padding: 6px 0; border-radius: 999px;
+    background: var(--soft); color: var(--muted); }
+  .steps span.on { background: var(--accent); color: #111; font-weight: 700; }
+  .crumb { font-size: 13px; color: var(--muted); min-height: 18px; margin-bottom: 8px; }
+  .crumb b { color: var(--text); }
+  #back { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px;
+    padding: 6px 12px; font-size: 13px; cursor: pointer; margin-bottom: 10px; }
+  #back[hidden] { display: none; }
+  .choices { display: grid; gap: 8px; max-height: 52vh; overflow: auto; }
+  .choices.nums { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+  .choice { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+    background: #fff; border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 12px; font-size: 15px; }
+  .choice:hover { border-color: #b9bfcb; background: var(--soft); }
+  .choice .chip { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .choice .sub { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .choice.num { justify-content: center; padding: 10px 0; font-variant-numeric: tabular-nums; }
+  .choice.sel { border-color: var(--accent); background: #fff6d6; font-weight: 700; }
+
+  .mapwrap { position: relative; background: #fafbfc; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+    height: 62vh; min-height: 360px; }
+  @media (min-width: 900px) { .mapwrap { height: calc(100vh - 110px); } }
+  #map { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; }
+  #map.dragging { cursor: grabbing; }
+  #viewport { transform-origin: 0 0; }
+  #viewport.anim { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+
+  .floor { fill: #ffffff; stroke: #d5d9e0; stroke-width: 2; }
+  .feature rect { fill: var(--soft); stroke: #cfd4dc; }
+  .feature text { fill: var(--muted); font-size: 14px; text-anchor: middle; dominant-baseline: middle; }
+  .island-base { fill: #e6e9ee; }
+  .island-label { fill: var(--muted); font-size: 16px; font-weight: 700; text-anchor: end; dominant-baseline: middle; }
+  .m rect { stroke-width: 1.5; transition: opacity .2s; }
+  .m text { font-size: 8px; fill: #1b1e25; text-anchor: middle; dominant-baseline: middle; pointer-events: none;
+    font-variant-numeric: tabular-nums; }
+  .m { cursor: pointer; transition: opacity .2s; }
+  .m.empty { cursor: default; }
+  .m.dim { opacity: .45; }
+  .m.hl rect { stroke: var(--accent); stroke-width: 2.5; fill-opacity: .75; }
+  .m.hl text { font-weight: 700; }
+  .m.target rect { fill: var(--accent) !important; fill-opacity: 1 !important; stroke: #1b1e25; stroke-width: 2.5; }
+  .m.target text { fill: #111; font-weight: 700; }
+  .pulse { fill: none; stroke: #ff9f00; stroke-width: 3; pointer-events: none;
+    animation: pulse 1.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes pulse { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(2.4); } }
+
+  .zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .zoom button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #ffffffee; box-shadow: 0 1px 4px #0001;
+    color: var(--text); font-size: 18px; cursor: pointer; }
+  .legend { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 70%; }
+  .legend span { font-size: 11px; background: #ffffffee; border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px;
+    display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .info { position: absolute; left: 10px; right: 10px; bottom: 10px; background: #fffffff5; border: 2px solid var(--accent); box-shadow: 0 4px 16px #0002;
+    border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+  .info[hidden] { display: none; }
+  .info .no { font-size: 22px; font-weight: 800; color: var(--accent-ink); margin-right: 8px; }
+  .info .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+  .handle, .sheet-info { display: none; }
+  .csv-pick { font-size: 14px; line-height: 1.6; }
+  .csv-pick p { margin: 0 0 10px; }
+  .csv-pick .why, .csv-pick .hint { color: var(--muted); font-size: 13px; }
+  .csv-pick .err { color: #d0021b; }
+  .pick-btn { display: block; text-align: center; padding: 14px; border-radius: 10px; background: var(--accent);
+    color: #111; font-weight: 700; cursor: pointer; margin-bottom: 8px; }
+  :root { --new: #e60023; }
+  .new-tag { display: inline-block; background: var(--new); color: #fff; font-size: 11px; font-weight: 700;
+    border-radius: 4px; padding: 2px 6px; margin-right: 8px; vertical-align: 2px; letter-spacing: .05em; }
+  .choice.new-btn { border-color: #f3b5bf; background: #fff5f6; font-weight: 700; }
+  .choice.new-btn:hover { background: #ffe9ec; }
+  .choice.num.is-new { border-color: #f3b5bf; color: var(--new); font-weight: 700; }
+  .choice.num.is-new.sel { color: var(--text); }
+  .new-flag { fill: var(--new); pointer-events: none; }
+
+  /* ---- スマホ：マップを全画面、選択は下から出るパネル ---- */
+  @media (max-width: 899px) {
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+    header { padding: 10px 14px; height: 48px; }
+    header h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    main { display: block; position: relative; padding: 0; height: calc(100dvh - 48px); max-width: none; }
+    .mapwrap { position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; }
+    .panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; max-height: 60dvh;
+      display: flex; flex-direction: column; border-radius: 18px 18px 0 0; border-bottom: 0;
+      padding: 0 14px calc(12px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 24px #0000001f; }
+    .handle { display: block; width: 100%; height: 26px; flex: none; background: none; border: 0; cursor: pointer; position: relative; }
+    .handle::before { content: ""; position: absolute; left: 50%; top: 10px; width: 44px; height: 5px; margin-left: -22px;
+      border-radius: 3px; background: #c8cdd6; }
+    .choices { max-height: none; flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+    .choices.nums { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .choice { padding: 13px 12px; }
+    .panel.collapsed .steps, .panel.collapsed .choices, .panel.collapsed .crumb { display: none; }
+    .sheet-info:not([hidden]) { display: block; margin-bottom: 10px; font-size: 14px; }
+    .sheet-info .no { font-size: 24px; font-weight: 800; color: var(--accent-ink); margin-right: 8px; }
+    .sheet-info .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .sheet-info .again { margin-top: 10px; width: 100%; padding: 12px; border-radius: 10px; border: 0;
+      background: var(--accent); color: #111; font-size: 15px; font-weight: 700; cursor: pointer; }
+    #back { margin-bottom: 8px; padding: 8px 14px; }
+    .info { display: none !important; }
+    .panel:not(.collapsed) .sheet-info { display: none; }
+    .legend { max-width: calc(100% - 70px); }
+    .legend span { font-size: 10px; }
+    footer { display: none; }
+  }
+
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 16px; }
+  footer a { color: var(--muted); margin: 0 6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="storeName"></h1>
+  <a id="topLink" href="#">トップ</a>
+</header>
+
+<main>
+  <section class="panel" id="panel">
+    <button class="handle" id="handle" aria-label="一覧を開く・閉じる"></button>
+    <div class="steps"><span>① レート</span><span>② 機種</span><span>③ 台番号</span></div>
+    <div class="crumb" id="crumb"></div>
+    <div class="sheet-info" id="sheetInfo" hidden></div>
+    <button id="back" hidden>← 戻る</button>
+    <div id="choices" class="choices"></div>
+  </section>
+
+  <section class="mapwrap">
+    <svg id="map" xmlns="http://www.w3.org/2000/svg"><g id="viewport"></g></svg>
+    <div class="legend" id="legend"></div>
+    <div class="zoom">
+      <button id="zin" aria-label="拡大">＋</button>
+      <button id="zout" aria-label="縮小">−</button>
+      <button id="zreset" aria-label="全体表示">⊙</button>
+    </div>
+    <div class="info" id="info" hidden></div>
+  </section>
+</main>
+
+<footer>
+  <div id="copy"></div>
+  <div><a id="footTop" href="#">トップ</a></div>
+</footer>
+
+<script>
+/* =====================================================================
+   ここから下の「設定データ」を書き換えれば表示が変わります。
+   台の位置・機種・レートは machines.csv で管理します。
+   ===================================================================== */
+
+const STORE = {
+  name: "ワンダーランド諫早店 フロアマップ", // 画面上部に出る名前
+  topUrl: "#",                      // 「トップ」リンク先（自社サイトのURL）
+  copyright: "© 2026 ワンダーランド諫早店",
+};
+
+// machines.csv の列：台番号,機種,レート,島,列,行
+//   列・行 = 台の位置（1マス＝1台）。配置図エクセルのマス目と同じ並びです。
+//   機種を入れ替えたときは「機種」列だけ書き換えればOK。機種が空欄の台は地図には出ますが、一覧には出ません。
+const CSV_URL = "machines.csv";
+
+// レートの表示順と色。CSVの「レート」列と同じ文字で書く。
+// ここに無いレートがCSVにあっても、自動で色を付けて最後に表示します。
+const RATES = [
+  { label: "4円パチンコ",  color: "#e0457b" },
+  { label: "1円パチンコ",  color: "#f39c12" },
+  { label: "20円スロット", color: "#3b82f6" },
+];
+
+// 「新台から探す」の並び順（上から）。ここに無いレートは最後に並びます。
+const NEW_ORDER = ["20円スロット", "4円パチンコ", "1円パチンコ"];
+
+// 入口・カウンターなどの目印（台以外）
+// 列・行は machines.csv と同じマス目、w・h は何マス分か
+const FEATURES = [
+  { label: "カウンター", 列: 17, 行: 0, w: 7, h: 2 },
+];
+
+/* ===================== 設定ここまで（以下はプログラム） ===================== */
+
+const M_W = 24, M_H = 28, M_GAP = 2;   // 1台の大きさ
+const NS = "http://www.w3.org/2000/svg";
+
+// ---- CSV読み込み（UTF-8 / Excelの Shift_JIS どちらでも可） ----
+function parseCsv(text) {
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cur); rows.push(row); row = []; cur = ""; }
+    else cur += c;
+  }
+  if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+  return rows.map(r => r.map(v => v.trim())).filter(r => r.some(v => v !== ""));
+}
+async function loadMachinesCsv() {
+  const res = await fetch(CSV_URL + "?t=" + Date.now());
+  if (!res.ok) throw new Error(CSV_URL + " が見つかりません");
+  return parseMachines(await res.arrayBuffer());
+}
+function parseMachines(buf) {
+  let text = new TextDecoder("utf-8").decode(buf);
+  if (text.includes("\uFFFD")) text = new TextDecoder("shift_jis").decode(buf);
+  text = text.replace(/^\uFEFF/, "");
+  const rows = parseCsv(text);
+  const head = rows.shift();
+  const col = name => head.findIndex(h => h.replace(/\s/g, "") === name);
+  const iNo = col("台番号"), iModel = col("機種"), iRate = col("レート"), iIs = col("島"), iX = col("列"), iY = col("行"), iNew = col("新台");
+  if ([iNo, iModel, iRate, iX, iY].some(i => i < 0))
+    throw new Error("CSVの1行目は「台番号,機種,レート,島,列,行」にしてください");
+  return rows.map(r => ({ no: parseInt(r[iNo], 10), model: r[iModel] || "", rate: r[iRate],
+                          island: iIs >= 0 ? r[iIs] : "", gx: parseFloat(r[iX]), gy: parseFloat(r[iY]),
+                          isNew: iNew >= 0 && /^(1|○|◯|新台|new|NEW|true)$/i.test((r[iNew] || "").trim()) }))
+             .filter(r => Number.isFinite(r.no) && Number.isFinite(r.gx) && Number.isFinite(r.gy) && r.rate);
+}
+
+// 自動で読み込めないとき（パソコンで index.html を直接開いた場合など）は、
+// machines.csv を選ぶか、画面にドラッグして読み込めるようにする
+function askForCsv(reason) {
+  document.getElementById("storeName").textContent = STORE.name;
+  const box = document.getElementById("choices");
+  box.innerHTML = `<div class="csv-pick">
+      <p><b>machines.csv を読み込んでください</b></p>
+      <p class="why"></p>
+      <label class="pick-btn">CSVファイルを選ぶ<input type="file" accept=".csv,text/csv" hidden></label>
+      <p class="hint">ファイルをこの画面にドラッグしてもOKです</p>
+      <p class="err" hidden></p>
+    </div>`;
+  box.querySelector(".why").textContent = reason;
+  const errEl = box.querySelector(".err");
+  let started = false;
+  const load = file => {
+    if (!file || started) return;
+    file.arrayBuffer().then(buf => {
+      const rows = parseMachines(buf);
+      started = true;
+      document.removeEventListener("dragover", over); document.removeEventListener("drop", drop);
+      main(rows);
+    }).catch(e => { errEl.hidden = false; errEl.textContent = "読み込めませんでした：" + e.message; });
+  };
+  const over = e => e.preventDefault();
+  const drop = e => { e.preventDefault(); load(e.dataTransfer.files[0]); };
+  box.querySelector("input").onchange = e => load(e.target.files[0]);
+  document.addEventListener("dragover", over); document.addEventListener("drop", drop);
+}
+loadMachinesCsv().then(main).catch(err => {
+  console.error(err);
+  askForCsv(location.protocol === "file:"
+    ? "パソコンで直接開いたときは、ブラウザの制限で自動では読み込めません。（GitHubに公開すると自動で読み込まれます）"
+    : "自動で読み込めませんでした：" + err.message);
+});
+
+function main(rows) {
+// ---- データ組み立て ----
+const autoColors = ["#a855f7", "#14b8a6", "#f97316", "#84cc16", "#ec4899", "#06b6d4"];
+rows.forEach(r => { if (!RATES.some(x => x.label === r.rate))
+  RATES.push({ label: r.rate, color: autoColors[(RATES.length) % autoColors.length] }); });
+RATES.forEach(r => r.id = r.label);
+const rateById = Object.fromEntries(RATES.map(r => [r.id, r]));
+const MODELS = [], modelKey = {};
+const CELL_W = M_W + M_GAP, CELL_H = M_H + 1, PAD = 30;
+const machines = rows.map(r => {
+  let model = null;
+  if (r.model) {
+    const k = r.rate + "\t" + r.model;
+    if (!modelKey[k]) { modelKey[k] = { name: r.model, rate: r.rate, count: 0, isNew: false }; MODELS.push(modelKey[k]); }
+    model = modelKey[k]; model.count++; if (r.isNew) model.isNew = true;
+  }
+  return { no: r.no, x: PAD + r.gx * CELL_W, y: PAD + r.gy * CELL_H, island: r.island, model, rate: r.rate, isNew: r.isNew };
+});
+MODELS.sort((a, b) => (b.isNew - a.isNew) || b.count - a.count || a.name.localeCompare(b.name, "ja"));
+const minX = Math.min(...machines.map(m => m.x)), minY = Math.min(0, ...FEATURES.map(f => PAD + f.行 * CELL_H));
+const FLOOR = {
+  width: Math.max(...machines.map(m => m.x + M_W), ...FEATURES.map(f => PAD + (f.列 + f.w) * CELL_W)) + PAD,
+  height: Math.max(...machines.map(m => m.y + M_H), ...FEATURES.map(f => PAD + (f.行 + f.h) * CELL_H)) + PAD,
+};
+const machineByNo = Object.fromEntries(machines.map(m => [m.no, m]));
+
+// ---- 描画 ----
+const svg = document.getElementById("map");
+const vp = document.getElementById("viewport");
+svg.setAttribute("viewBox", `0 0 ${FLOOR.width} ${FLOOR.height}`);
+function el(tag, attrs = {}, parent = vp) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e); return e;
+}
+el("rect", { class: "floor", x: 10, y: 10, width: FLOOR.width - 20, height: FLOOR.height - 20, rx: 12 });
+FEATURES.forEach(f => {
+  const g = el("g", { class: "feature" });
+  const x = PAD + f.列 * CELL_W, y = PAD + f.行 * CELL_H, w = f.w * CELL_W - M_GAP, h = f.h * CELL_H - 1;
+  el("rect", { x, y, width: w, height: h, rx: 8 }, g);
+  el("text", { x: x + w / 2, y: y + h / 2 }, g).textContent = f.label;
+});
+// 島の土台：上下にくっついた2列（背中合わせ）と、通路で切れない横の並びを1つの島として囲む
+{
+  const byRow = {};
+  machines.forEach(m => (byRow[m.y] ||= []).push(m));
+  const ys = Object.keys(byRow).map(Number).sort((a, b) => a - b), used = new Set();
+  ys.forEach(y => {
+    if (used.has(y)) return;
+    const band = byRow[y].slice();
+    if (byRow[y + CELL_H]) { band.push(...byRow[y + CELL_H]); used.add(y + CELL_H); }
+    used.add(y);
+    const parts = []; band.sort((a, b) => a.x - b.x).forEach(m => {
+      const last = parts[parts.length - 1];
+      if (last && m.x - last.maxX <= CELL_W * 5) { last.list.push(m); last.maxX = Math.max(last.maxX, m.x); }
+      else parts.push({ list: [m], maxX: m.x });
+    });
+    parts.forEach(({ list }) => {
+      const [x0, y0, x1, y1] = boxOf(list);
+      el("rect", { class: "island-base", x: x0 - 3, y: y0 - 3, width: x1 - x0 + 6, height: y1 - y0 + 6, rx: 5 });
+    });
+  });
+}
+const nodeByNo = {};
+machines.forEach(m => {
+  const color = rateById[m.rate].color;
+  const g = el("g", { class: "m", "data-no": m.no });
+  el("rect", { x: m.x, y: m.y, width: M_W, height: M_H, rx: 3, fill: color, "fill-opacity": .35, stroke: color }, g);
+  if (!m.model) g.classList.add("empty");
+  el("text", { x: m.x + M_W / 2, y: m.y + M_H / 2 }, g).textContent = m.no;
+  if (m.isNew) { g.classList.add("new"); el("path", { class: "new-flag", d: `M${m.x + M_W - 9} ${m.y} h6 a3 3 0 0 1 3 3 v6 z` }, g); }
+  nodeByNo[m.no] = g;
+});
+const pulseLayer = el("g");
+
+document.getElementById("storeName").textContent = STORE.name;
+document.title = STORE.name;
+document.getElementById("copy").textContent = STORE.copyright;
+["topLink", "footTop"].forEach(id => document.getElementById(id).href = STORE.topUrl);
+document.getElementById("legend").innerHTML =
+  RATES.filter(r => rows.some(x => x.rate === r.id))
+       .map(r => `<span><i style="background:${r.color}"></i>${r.label}</span>`).join("")
+  + (machines.some(m => m.isNew) ? `<span><i style="background:var(--new)"></i>新台</span>` : "");
+
+// ---- 拡大縮小・移動 ----
+let view = { s: 1, tx: 0, ty: 0 };
+const MIN_S = 0.3, MAX_S = 8;
+function apply(animate) {
+  vp.classList.toggle("anim", !!animate);
+  vp.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.s})`;
+}
+function toSvg(clientX, clientY) {
+  const p = svg.createSVGPoint(); p.x = clientX; p.y = clientY;
+  return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+function zoomAt(k, px, py, animate) {
+  const s = Math.min(MAX_S, Math.max(MIN_S, view.s * k)); k = s / view.s;
+  view.tx = px - (px - view.tx) * k; view.ty = py - (py - view.ty) * k; view.s = s; apply(animate);
+}
+// 指定した範囲が「見えている部分」（スマホでは下のパネルを除く）に収まるように移動・拡大
+function focusBox(x0, y0, x1, y1, maxS = 3.2, fill = 0.7) {
+  const ctm = svg.getScreenCTM(), r = svg.getBoundingClientRect();
+  if (!ctm || !r.width) return;
+  const ph = isMobile() && !panelEl.hidden ? panelEl.getBoundingClientRect().height : 0;
+  const k = ctm.a, availW = r.width / k, availH = Math.max(r.height - ph, 80) / k;
+  const w = Math.max(x1 - x0, 1), h = Math.max(y1 - y0, 1);
+  const s = Math.min(maxS, Math.max(MIN_S, Math.min(availW / w, availH / h) * fill));
+  const ux = (r.left + r.width / 2 - ctm.e) / k, uy = (r.top + (r.height - ph) / 2 - ctm.f) / k;
+  view.s = s; view.tx = ux - ((x0 + x1) / 2) * s; view.ty = uy - ((y0 + y1) / 2) * s;
+  apply(true);
+}
+function resetView() { focusBox(0, 0, FLOOR.width, FLOOR.height, 1, 0.98); }
+document.getElementById("zin").onclick = () => zoomAt(1.5, FLOOR.width / 2, FLOOR.height / 2, true);
+document.getElementById("zout").onclick = () => zoomAt(1 / 1.5, FLOOR.width / 2, FLOOR.height / 2, true);
+document.getElementById("zreset").onclick = resetView;
+
+svg.addEventListener("wheel", e => {
+  e.preventDefault(); const p = toSvg(e.clientX, e.clientY);
+  zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y, false);
+}, { passive: false });
+
+const pointers = new Map(); let dragged = false, startPt = null, pinch = null, downNode = null;
+svg.addEventListener("pointerdown", e => {
+  if (pointers.size === 0) downNode = e.target.closest(".m");
+  svg.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) { dragged = false; startPt = { x: e.clientX, y: e.clientY }; }
+  if (pointers.size === 2) pinch = null;
+});
+svg.addEventListener("pointermove", e => {
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) {
+    if (Math.hypot(e.clientX - startPt.x, e.clientY - startPt.y) > 6) dragged = true;
+    if (!dragged) return;
+    svg.classList.add("dragging");
+    const a = toSvg(prev.x, prev.y), b = toSvg(e.clientX, e.clientY);
+    view.tx += b.x - a.x; view.ty += b.y - a.y; apply(false);
+  } else if (pointers.size === 2) {
+    dragged = true;
+    const [p1, p2] = [...pointers.values()];
+    const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    const mid = toSvg((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+    if (pinch) {
+      view.tx += mid.x - pinch.mid.x; view.ty += mid.y - pinch.mid.y;
+      zoomAt(d / pinch.d, mid.x, mid.y, false);
+    }
+    pinch = { d, mid };
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId); pinch = null;
+  if (pointers.size === 0) svg.classList.remove("dragging");
+}
+svg.addEventListener("pointerup", endPointer);
+svg.addEventListener("pointercancel", endPointer);
+svg.addEventListener("click", e => {
+  if (dragged) return;
+  const g = downNode; if (!g) return;
+  const m = machineByNo[g.dataset.no]; if (!m || !m.model) return;
+  state = { rate: m.rate, model: m.model, no: m.no, newOnly: false }; render(true);
+});
+
+// ---- 選択の状態と画面 ----
+let state = { rate: null, model: null, no: null, newOnly: false };
+const choicesEl = document.getElementById("choices"), crumbEl = document.getElementById("crumb");
+const backBtn = document.getElementById("back"), infoEl = document.getElementById("info");
+const stepEls = document.querySelectorAll(".steps span");
+
+backBtn.onclick = () => {
+  if (state.no) state.no = null;
+  else if (state.model) { state.model = null; if (state.newOnly) state.rate = null; }
+  else if (state.rate) state.rate = null;
+  else state.newOnly = false;
+  render(true);
+};
+
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const panelEl = document.getElementById("panel"), sheetInfo = document.getElementById("sheetInfo");
+const isMobile = () => window.matchMedia("(max-width: 899px)").matches;
+document.getElementById("handle").onclick = () => panelEl.classList.toggle("collapsed");
+function button(html, cls, onClick) {
+  const b = document.createElement("button"); b.className = "choice " + (cls || "");
+  b.innerHTML = html; b.onclick = onClick; choicesEl.appendChild(b); return b;
+}
+function boxOf(list) {
+  return [Math.min(...list.map(m => m.x)), Math.min(...list.map(m => m.y)),
+          Math.max(...list.map(m => m.x + M_W)), Math.max(...list.map(m => m.y + M_H))];
+}
+
+function render(moveMap) {
+  const step = state.newOnly && !state.model ? 1 : !state.rate ? 0 : !state.model ? 1 : 2;
+  stepEls.forEach((s, i) => s.classList.toggle("on", i === step));
+  backBtn.hidden = step === 0 && !state.no;
+  const newTag = `<span class="new-tag">新台</span>`;
+  crumbEl.innerHTML = [state.newOnly && `<b>新台</b>`, !state.newOnly && state.rate && `<b>${esc(rateById[state.rate].label)}</b>`,
+    state.model && `<b>${esc(state.model.name)}</b>`,
+    state.no && `<b>${state.no}番</b>`].filter(Boolean).join(" › ") || "レートを選んでください";
+
+  choicesEl.innerHTML = ""; choicesEl.classList.toggle("nums", step === 2);
+  if (step === 0) {
+    const newCount = machines.filter(m => m.isNew && m.model).length;
+    if (newCount) button(`${newTag}新台から探す<span class="sub">${newCount}台</span>`, "new-btn",
+      () => { state.newOnly = true; render(true); });
+    RATES.forEach(r => {
+      if (!machines.some(m => m.rate === r.id)) return;
+      const n = machines.filter(m => m.rate === r.id && m.model).length;
+      button(`<span class="chip" style="background:${esc(r.color)}"></span>${esc(r.label)}<span class="sub">${n}台</span>`, "",
+        () => { state.rate = r.id; render(true); });
+    });
+  } else if (step === 1 && state.newOnly) {
+    const ord = r => { const i = NEW_ORDER.indexOf(r); return i < 0 ? 99 : i; };
+    const newCnt = md => machines.filter(m => m.model === md && m.isNew).length;
+    MODELS.filter(m => m.isNew)
+      .sort((a, b) => ord(a.rate) - ord(b.rate) || newCnt(b) - newCnt(a) || a.name.localeCompare(b.name, "ja"))
+      .forEach(md => {
+      const n = newCnt(md);
+      button(`<span class="chip" style="background:${esc(rateById[md.rate].color)}"></span>${esc(md.name)}<span class="sub">${esc(rateById[md.rate].label)}・${n}台</span>`, "",
+        () => { state.rate = md.rate; state.model = md; render(true); });
+    });
+  } else if (step === 1) {
+    MODELS.filter(m => m.rate === state.rate).forEach(md => {
+      button(`${md.isNew ? newTag : ""}${esc(md.name)}<span class="sub">${md.count}台</span>`, "", () => { state.model = md; render(true); });
+    });
+  } else {
+    machines.filter(m => m.model === state.model).sort((a, b) => a.no - b.no).forEach(m => {
+      button(String(m.no), "num" + (m.no === state.no ? " sel" : "") + (m.isNew ? " is-new" : ""), () => { state.no = m.no; render(true); });
+    });
+  }
+
+  // マップの強調
+  machines.forEach(m => {
+    const g = nodeByNo[m.no];
+    const listingNew = state.newOnly && !state.model;
+    g.classList.toggle("dim", listingNew ? !m.isNew : !!state.rate && (m.rate !== state.rate || (state.model && m.model !== state.model)));
+    g.classList.toggle("hl", listingNew ? m.isNew : !!state.model && m.model === state.model);
+    g.classList.toggle("target", m.no === state.no);
+  });
+  pulseLayer.innerHTML = "";
+  if (state.no) {
+    const m = machineByNo[state.no];
+    vp.appendChild(pulseLayer);
+    el("rect", { class: "pulse", x: m.x, y: m.y, width: M_W, height: M_H, rx: 3 }, pulseLayer);
+    const html = `<span class="no">${m.no}番台</span>${m.isNew ? newTag : ""}${esc(m.model.name)}
+      <div class="meta">${esc(rateById[m.rate].label)}${m.island ? "・" + esc(m.island) + "番の列" : ""}</div>`;
+    infoEl.hidden = false; infoEl.innerHTML = html;
+    sheetInfo.hidden = false;
+    sheetInfo.innerHTML = html + `<button class="again" type="button">一覧から選び直す</button>`;
+    sheetInfo.querySelector(".again").onclick = () => panelEl.classList.remove("collapsed");
+  } else { infoEl.hidden = true; sheetInfo.hidden = true; }
+  if (moveMap) panelEl.classList.toggle("collapsed", !!state.no && isMobile());
+
+  if (!moveMap) return;
+  if (state.no) { const m = machineByNo[state.no]; focusBox(m.x - 130, m.y - 90, m.x + M_W + 130, m.y + M_H + 90, 3); }
+  else if (state.model) focusBox(...boxOf(machines.filter(m => m.model === state.model)));
+  else if (state.rate) focusBox(...boxOf(machines.filter(m => m.rate === state.rate)), 2);
+  else if (state.newOnly) resetView();
+  else resetView();
+}
+apply(false); render(false); requestAnimationFrame(() => { resetView(); });
+window.addEventListener("resize", () => { if (!state.rate) resetView(); });
+} // main
+</script>
+</body>
+</html>
