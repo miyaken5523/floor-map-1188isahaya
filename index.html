@@ -173,7 +173,7 @@
 
 const STORE = {
   name: "ワンダーランド諫早店 フロアマップ", // 画面上部に出る名前
-  topUrl: "#",                      // 「トップ」リンク先（自社サイトのURL）
+  topUrl: "#",                      // 「トップ」リンク先。"#" のままならマップを最初の状態に戻す（リロード）
   copyright: "© 2026 ワンダーランド諫早店",
 };
 
@@ -353,7 +353,13 @@ const pulseLayer = el("g");
 document.getElementById("storeName").textContent = STORE.name;
 document.title = STORE.name;
 document.getElementById("copy").textContent = STORE.copyright;
-["topLink", "footTop"].forEach(id => document.getElementById(id).href = STORE.topUrl);
+// 「トップ」：topUrl が "#" のときは、このマップを最初の状態に戻す（リロードと同じ）
+const goTop = () => location.reload();
+["topLink", "footTop"].forEach(id => {
+  const a = document.getElementById(id);
+  if (!STORE.topUrl || STORE.topUrl === "#") { a.href = "#"; a.onclick = e => { e.preventDefault(); goTop(); }; }
+  else a.href = STORE.topUrl;
+});
 document.getElementById("legend").innerHTML =
   RATES.filter(r => rows.some(x => x.rate === r.id))
        .map(r => `<span><i style="background:${r.color}"></i>${r.label}</span>`).join("")
