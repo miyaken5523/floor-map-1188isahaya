@@ -82,6 +82,10 @@
   .info .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 
   .handle, .sheet-info { display: none; }
+  .data-link { display: block; margin-top: 10px; text-align: center; padding: 11px 12px; border-radius: 10px;
+    border: 1.5px solid var(--text); color: var(--text); background: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+  .data-link:hover { background: var(--soft); }
+  .data-link::after { content: " ↗"; font-weight: 400; }
   .csv-pick { font-size: 14px; line-height: 1.6; }
   .csv-pick p { margin: 0 0 10px; }
   .csv-pick .why, .csv-pick .hint { color: var(--muted); font-size: 13px; }
@@ -190,6 +194,10 @@ const RATES = [
   { label: "20円スロット", color: "#3b82f6" },
 ];
 
+// 台を選んだときに出す「台データを見る」ボタンのリンク先。{no} が台番号に置き換わります。
+// 空（""）にするとボタンは出ません。
+const DATA_URL = "https://daidata.goraggio.com/101242/detail?unit={no}";
+
 // 「新台から探す」の並び順（上から）。ここに無いレートは最後に並びます。
 const NEW_ORDER = ["20円スロット", "4円パチンコ", "1円パチンコ"];
 
@@ -270,9 +278,15 @@ function askForCsv(reason) {
 }
 loadMachinesCsv().then(main).catch(err => {
   console.error(err);
-  askForCsv(location.protocol === "file:"
-    ? "パソコンで直接開いたときは、ブラウザの制限で自動では読み込めません。（GitHubに公開すると自動で読み込まれます）"
-    : "自動で読み込めませんでした：" + err.message);
+  if (location.protocol === "file:") {
+    // 手元で確認するときだけ、CSVを選ぶ画面を出す
+    askForCsv("パソコンで直接開いたときは、ブラウザの制限で自動では読み込めません。（サーバーやGitHubに置くと自動で読み込まれます）");
+  } else {
+    // 公開ページでは、お客さんにCSVを選ばせずにお詫びの表示だけ出す
+    document.getElementById("storeName").textContent = STORE.name;
+    document.getElementById("choices").innerHTML =
+      `<p style="font-size:14px;line-height:1.7">ただいまフロアマップを表示できません。<br>時間をおいて再度お試しください。</p>`;
+  }
 });
 
 function main(rows) {
@@ -534,9 +548,12 @@ function render(moveMap) {
     el("rect", { class: "pulse", x: m.x, y: m.y, width: M_W, height: M_H, rx: 3 }, pulseLayer);
     const html = `<span class="no">${m.no}番台</span>${m.isNew ? newTag : ""}${esc(m.model.name)}
       <div class="meta">${esc(rateById[m.rate].label)}${m.island ? "・" + esc(m.island) + "番の列" : ""}</div>`;
-    infoEl.hidden = false; infoEl.innerHTML = html;
+    const dataLink = DATA_URL
+      ? `<a class="data-link" href="${esc(DATA_URL.replace("{no}", m.no))}" target="_blank" rel="noopener">この台のデータを見る（台データオンライン）</a>`
+      : "";
+    infoEl.hidden = false; infoEl.innerHTML = html + dataLink;
     sheetInfo.hidden = false;
-    sheetInfo.innerHTML = html + `<button class="again" type="button">一覧から選び直す</button>`;
+    sheetInfo.innerHTML = html + dataLink + `<button class="again" type="button">一覧から選び直す</button>`;
     sheetInfo.querySelector(".again").onclick = () => panelEl.classList.remove("collapsed");
   } else { infoEl.hidden = true; sheetInfo.hidden = true; }
   if (moveMap) panelEl.classList.toggle("collapsed", !!state.no && isMobile());
