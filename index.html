@@ -105,7 +105,7 @@
   @media (max-width: 899px) {
     html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
     header { padding: 10px 14px; height: 48px; }
-    header h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    header h1 { font-size: clamp(12px, 3.9vw, 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     main { display: block; position: relative; padding: 0; height: calc(100dvh - 48px); max-width: none; }
     .mapwrap { position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; }
     .panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; max-height: 60dvh;
