@@ -331,25 +331,23 @@ FEATURES.forEach(f => {
   el("rect", { x, y, width: w, height: h, rx: 8 }, g);
   el("text", { x: x + w / 2, y: y + h / 2 }, g).textContent = f.label;
 });
-// 島の土台：上下にくっついた2列（背中合わせ）と、通路で切れない横の並びを1つの島として囲む
+// 島の土台：隣り合う台（横は通路2マスまで、縦は上下にくっついた列）をつなげて1つの島として囲む
 {
-  const byRow = {};
-  machines.forEach(m => (byRow[m.y] ||= []).push(m));
-  const ys = Object.keys(byRow).map(Number).sort((a, b) => a - b), used = new Set();
-  ys.forEach(y => {
-    if (used.has(y)) return;
-    const band = byRow[y].slice();
-    if (byRow[y + CELL_H]) { band.push(...byRow[y + CELL_H]); used.add(y + CELL_H); }
-    used.add(y);
-    const parts = []; band.sort((a, b) => a.x - b.x).forEach(m => {
-      const last = parts[parts.length - 1];
-      if (last && m.x - last.maxX <= CELL_W * 5) { last.list.push(m); last.maxX = Math.max(last.maxX, m.x); }
-      else parts.push({ list: [m], maxX: m.x });
-    });
-    parts.forEach(({ list }) => {
-      const [x0, y0, x1, y1] = boxOf(list);
-      el("rect", { class: "island-base", x: x0 - 3, y: y0 - 3, width: x1 - x0 + 6, height: y1 - y0 + 6, rx: 5 });
-    });
+  const key = (gx, gy) => gx + "," + gy, at = {}, parent = new Map();
+  const g = m => [Math.round((m.x - PAD) / CELL_W), Math.round((m.y - PAD) / CELL_H)];
+  machines.forEach(m => { const [gx, gy] = g(m); at[key(gx, gy)] = m; parent.set(m, m); });
+  const find = m => { while (parent.get(m) !== m) { parent.set(m, parent.get(parent.get(m))); m = parent.get(m); } return m; };
+  const join = (a, b) => { if (a && b) parent.set(find(a), find(b)); };
+  machines.forEach(m => {
+    const [gx, gy] = g(m);
+    for (let d = 1; d <= 3; d++) join(m, at[key(gx + d, gy)]);      // 横（通路2マスまでは同じ島）
+    for (let d = -1; d <= 1; d++) join(m, at[key(gx + d, gy + 1)]); // 縦（背中合わせ・縦並び）
+  });
+  const groups = new Map();
+  machines.forEach(m => { const r = find(m); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(m); });
+  groups.forEach(list => {
+    const [x0, y0, x1, y1] = boxOf(list);
+    el("rect", { class: "island-base", x: x0 - 3, y: y0 - 3, width: x1 - x0 + 6, height: y1 - y0 + 6, rx: 5 });
   });
 }
 const nodeByNo = {};
