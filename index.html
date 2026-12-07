@@ -388,8 +388,12 @@ function toSvg(clientX, clientY) {
   const p = svg.createSVGPoint(); p.x = clientX; p.y = clientY;
   return p.matrixTransform(svg.getScreenCTM().inverse());
 }
+// 縮小の下限：全体表示から「−」1回分（1/1.5）まで
+let fitS = 1;
+const minZoom = () => Math.max(MIN_S, fitS / 1.5 - 1e-6);
 function zoomAt(k, px, py, animate) {
-  const s = Math.min(MAX_S, Math.max(MIN_S, view.s * k)); k = s / view.s;
+  const s = Math.min(MAX_S, Math.max(minZoom(), view.s * k)); k = s / view.s;
+  if (Math.abs(k - 1) < 1e-9) return;
   view.tx = px - (px - view.tx) * k; view.ty = py - (py - view.ty) * k; view.s = s; apply(animate);
 }
 // 指定した範囲が「見えている部分」（スマホでは下のパネルを除く）に収まるように移動・拡大
@@ -404,7 +408,7 @@ function focusBox(x0, y0, x1, y1, maxS = 3.2, fill = 0.7) {
   view.s = s; view.tx = ux - ((x0 + x1) / 2) * s; view.ty = uy - ((y0 + y1) / 2) * s;
   apply(true);
 }
-function resetView() { focusBox(0, 0, FLOOR.width, FLOOR.height, 1, 0.98); }
+function resetView() { focusBox(0, 0, FLOOR.width, FLOOR.height, 1, 0.98); fitS = view.s; }
 document.getElementById("zin").onclick = () => zoomAt(1.5, FLOOR.width / 2, FLOOR.height / 2, true);
 document.getElementById("zout").onclick = () => zoomAt(1 / 1.5, FLOOR.width / 2, FLOOR.height / 2, true);
 document.getElementById("zreset").onclick = resetView;
